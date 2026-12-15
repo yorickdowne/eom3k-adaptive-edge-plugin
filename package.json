@@ -1,0 +1,14 @@
+{
+  "name": "eom3k-adaptive-edge-plugin",
+  "private": true,
+  "description": "Adaptive Edge, a plugin for Maus-Tec's Edge-o-Matic 3000 sexual wellness device",
+  "license": "MIT",
+  "scripts": {
+    "test": "mt-sdk test",
+    "build": "mt-sdk build && python3 token-count.py plugin.json",
+    "package": "mt-sdk package"
+  },
+  "devDependencies": {
+    "@maustec/mt-sdk": "1.1.0"
+  }
+}
