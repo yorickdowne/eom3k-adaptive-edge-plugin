@@ -12,8 +12,6 @@ permissions:
 
 env:
   PLUGIN: adaptive-edge
-  # Exact version on purpose: compiled output can change between compiler versions.
-  SDK_VERSION: "1.1.0"
 
 jobs:
   release:
@@ -21,7 +19,7 @@ jobs:
     env:
       TAG: ${{ github.event.release.tag_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Check tag
         run: |
@@ -30,12 +28,17 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version: 22
+          node-version: lts/*
+          cache: npm
 
+      # The SDK version is pinned exactly in package.json: compiled output can change
+      # between compiler versions, so upgrades come as reviewed Dependabot PRs.
       - name: Install mt-sdk
-        run: npm install -g "@maustec/mt-sdk@$SDK_VERSION"
+        run: |
+          npm ci
+          echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Test
         run: mt-sdk test

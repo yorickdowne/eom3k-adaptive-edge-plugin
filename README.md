@@ -68,13 +68,14 @@ arousal limit of 200 has become 168.
 ## Building from source
 
 The plugin is written in MTP and built with the
-[Maus-Tec SDK](https://github.com/MausTec/mt-sdk) (`npm install -g @maustec/mt-sdk@1.1.0`).
+[Maus-Tec SDK](https://github.com/MausTec/mt-sdk), pinned in `package.json`. You need
+Node.js 20 or later and Python 3.
 
 ```bash
-mt-sdk test                    # run the tests in tests/
-mt-sdk build                   # compile plugin.mtp to plugin.json
-python3 token-count.py plugin.json
-mt-sdk package                 # write dist/packages/adaptive-edge-<version>.zip
+npm ci                         # install the pinned SDK
+npm test                       # run the tests in tests/
+npm run build                  # compile plugin.mtp to plugin.json and count its tokens
+npm run package                # write dist/packages/adaptive-edge-<version>.zip
 ```
 
 The device silently refuses plugins above about 1215 JSON tokens, and plugins close to
