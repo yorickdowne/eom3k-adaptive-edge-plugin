@@ -1,0 +1,115 @@
+# Adaptive Edge: sensitivity only rises during a session, so every few edges this lengthens
+# the edge delay and lowers the arousal limit (and optionally the max motor speed), each
+# by a step of your own setting, until it reaches its limit. Nothing ever steps back.
+# With the defaults, every 2 edges: delay +10%, arousal limit -2%, max speed unchanged.
+#
+# Your own settings are read at the first edge of a session and written back on Stop.
+# Stop and start again to begin over from your settings. A power loss mid-session leaves
+# the adjusted values in place: the next session would treat them as yours.
+#
+# Device limits (EOM3K v2.1.0-rc.1): stay under 1000 JSON tokens (token-count.py).
+# Global writes of computed values are lost inside a def: defs here only return values.
+defplugin AdaptiveEdge do
+  @display_name "Adaptive Edge"
+  @version      "0.1.1"
+  @sdk_version  "~> 1.1.0"
+  @type         "feature"
+  @author       "Yorick Downe"
+  @license      "MIT"
+  @platforms    ["eom3k ~> 2.1.0"]
+  @permissions  ["arousal:read", "arousal:write", "syscfg:read", "syscfg:write", "motor:read"]
+
+  config do
+    # Edges per Step
+    int every = 2, min: 1, max: 5
+
+    # Delay Step (%)
+    int dstep = 10, min: 0, max: 100
+
+    # Max Delay (x yours)
+    int dmul = 5, min: 1, max: 10
+
+    # Arousal Limit Step (%)
+    int tstep = 2, min: 0, max: 20
+
+    # Min Arousal Limit (%)
+    int tmin = 60, min: 10, max: 100
+
+    # Max Speed Step (%)
+    int sstep = 0, min: 0, max: 20
+
+    # Min Max Speed (%)
+    int smin = 60, min: 10, max: 100
+  end
+
+  globals do
+    # 1 from the first edge until Stop; your edge delay (ms), arousal limit, max speed
+    int active = 0
+    int d0 = 0
+    int t0 = 0
+    int s0 = 0
+    # Edges since the last step, and steps taken this session
+    int k = 0
+    int j = 0
+  end
+
+  # No string-to-int function exists, so settings are parsed digit by digit.
+  def num(string s): int do
+    int len = strlen(s)
+    int c = 0
+    int v = 0
+    int x = 0
+    int dg
+    string ch
+    # Calls go in the loop body: the compiler evaluates a while condition's calls once.
+    while c < len do
+      ch = charat(s, c)
+      for dg in 0..9 do
+        x = dg if strcmp(ch, to_string(dg)) == 0
+      end
+      v = v * 10 + x
+      c += 1
+    end
+    return v
+  end
+
+  # Your value moved n% of itself per step, steps times (n negative lowers it), stopped at lim%.
+  def stepped(int base, int n, int lim, int steps): int do
+    int v = base * (100 + n * steps) / 100
+    int m = base * lim / 100
+    v = m if n < 0 and v < m
+    v = m if n > 0 and v > m
+    # Arithmetic returns floats in the runner: round before handing it to the firmware.
+    return round(v)
+  end
+
+  on :mode_set do
+    # Stop: put your own settings back.
+    if $active == 1 and strcmp(get_output_mode(), "manual") == 0 do
+      $active = 0
+      set_system_config("cooldown_delay_ms", to_string($d0))
+      set_arousal_threshold($t0)
+      set_system_config("motor_max_speed", to_string($s0)) if config.sstep > 0
+    end
+  end
+
+  on :orgasm_denial with level do
+    # First edge of a session: your settings are still untouched, so read them now.
+    if $active == 0 do
+      $active = 1
+      $d0 = num(get_system_config("cooldown_delay_ms"))
+      $t0 = get_arousal_threshold()
+      $s0 = num(get_system_config("motor_max_speed")) if config.sstep > 0
+      $k = 0
+      $j = 0
+    end
+    $k += 1
+    if $k >= config.every do
+      $k = 0
+      $j += 1
+      set_system_config("cooldown_delay_ms", to_string(stepped($d0, config.dstep, config.dmul * 100, $j)))
+      set_arousal_threshold(stepped($t0, 0 - config.tstep, config.tmin, $j))
+      set_system_config("motor_max_speed", to_string(stepped($s0, 0 - config.sstep, config.smin, $j))) if config.sstep > 0
+    end
+  end
+end

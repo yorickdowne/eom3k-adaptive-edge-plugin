@@ -1,0 +1,67 @@
+name: Release
+
+# Publishing a GitHub release with a tag like v1.2.3 tests and packages the plugin and
+# attaches the zip, with README.md and LICENSE added, plus its checksum to that release.
+# The tag must match @version in plugin.mtp.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+env:
+  PLUGIN: adaptive-edge
+  # Exact version on purpose: compiled output can change between compiler versions.
+  SDK_VERSION: "1.1.0"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Release tag '$TAG' must look like v1.2.3."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install mt-sdk
+        run: npm install -g "@maustec/mt-sdk@$SDK_VERSION"
+
+      - name: Test
+        run: mt-sdk test
+
+      # The device silently refuses plugins above about 1215 JSON tokens.
+      - name: Check token count
+        run: |
+          mt-sdk build
+          python3 token-count.py plugin.json
+
+      - name: Package
+        run: mt-sdk package --expect-version "${TAG#v}"
+
+      - name: Add README and LICENSE
+        run: |
+          zip="$PLUGIN-${TAG#v}.zip"
+          cd dist/packages
+          mkdir "$PLUGIN"
+          cp ../../README.md ../../LICENSE "$PLUGIN/"
+          zip -X "$zip" "$PLUGIN/README.md" "$PLUGIN/LICENSE"
+          sha256sum "$zip" > "$zip.sha256"
+          unzip -l "$zip"
+
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip="dist/packages/$PLUGIN-${TAG#v}.zip"
+          gh release upload "$TAG" "$zip" "$zip.sha256" --clobber
