@@ -1,0 +1,118 @@
+# Tests for Adaptive Edge. Your settings: edge delay 60 s, arousal limit 200.
+# The get_system_config mock answers every key, so max speed also reads as 60000.
+
+deftest for AdaptiveEdge do
+  mock get_system_config = (string key) -> "60000"
+  mock set_system_config = (string key, string value) -> 0
+  mock get_arousal_threshold = () -> 200
+  mock set_arousal_threshold = (int value) -> 0
+  mock get_output_mode = () -> "automatic"
+
+  describe "defaults" do
+    test "first edge reads your settings and changes nothing" do
+      emit :orgasm_denial with 0
+      assert $d0 == 60000
+      assert $t0 == 200
+      expect set_system_config not called
+      expect set_arousal_threshold not called
+    end
+
+    test "every second edge: delay +10%, arousal limit -2%" do
+      emit :orgasm_denial with 0
+      emit :orgasm_denial with 0
+      expect set_system_config called with "cooldown_delay_ms", "66000"
+      expect set_arousal_threshold called with 196
+      emit :orgasm_denial with 0
+      emit :orgasm_denial with 0
+      expect set_system_config called with "cooldown_delay_ms", "72000"
+      expect set_arousal_threshold called with 192
+      expect set_arousal_threshold called 2 times
+    end
+
+    test "max speed is never read or written" do
+      emit :orgasm_denial with 0
+      emit :orgasm_denial with 0
+      expect get_system_config called 1 times
+      expect set_system_config called 1 times
+    end
+
+    test "Stop restores your settings, and the next session starts over" do
+      emit :orgasm_denial with 0
+      emit :orgasm_denial with 0
+      mock get_output_mode = () -> "manual"
+      emit :mode_set
+      expect set_system_config called with "cooldown_delay_ms", "60000"
+      expect set_arousal_threshold called with 200
+      assert $active == 0
+      mock get_output_mode = () -> "automatic"
+      emit :orgasm_denial with 0
+      assert $j == 0
+      assert $k == 1
+    end
+
+    test "a mode change before any edge writes nothing" do
+      mock get_output_mode = () -> "manual"
+      emit :mode_set
+      expect set_system_config not called
+    end
+  end
+
+  describe "limits" do
+    config do
+      int every = 1
+      int dstep = 100
+      int dmul = 2
+      int tstep = 20
+      int tmin = 60
+    end
+
+    test "delay stops at the max multiple, arousal limit at its minimum" do
+      emit :orgasm_denial with 0
+      expect set_system_config called with "cooldown_delay_ms", "120000"
+      expect set_arousal_threshold called with 160
+      emit :orgasm_denial with 0
+      emit :orgasm_denial with 0
+      expect set_system_config called with "cooldown_delay_ms", "180000" 0 times
+      expect set_arousal_threshold called with 120
+      expect set_arousal_threshold called with 80 0 times
+    end
+  end
+
+  describe "zero steps" do
+    config do
+      int every = 1
+      int dstep = 0
+      int tstep = 0
+    end
+
+    test "leave your settings as they are" do
+      emit :orgasm_denial with 0
+      expect set_system_config called with "cooldown_delay_ms", "60000"
+      expect set_arousal_threshold called with 200
+    end
+  end
+
+  describe "max speed step" do
+    config do
+      int sstep = 10
+    end
+
+    test "lowers max speed and restores it on Stop" do
+      emit :orgasm_denial with 0
+      emit :orgasm_denial with 0
+      expect set_system_config called with "motor_max_speed", "54000"
+      mock get_output_mode = () -> "manual"
+      emit :mode_set
+      expect set_system_config called with "motor_max_speed", "60000"
+    end
+  end
+
+  describe "parser" do
+    mock get_system_config = (string key) -> "45000"
+
+    test "reads a delay with mixed digits" do
+      emit :orgasm_denial with 0
+      assert $d0 == 45000
+    end
+  end
+end
